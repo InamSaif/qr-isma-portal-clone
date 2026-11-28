@@ -305,7 +305,6 @@ exports.verifyDocument = async (req, res) => {
             valid: true,
             document: {
                 serialNo: document.serialNo,
-                pdfUrl: document.pdfUrl,
                 status: document.status,
                 createdAt: document.createdAt
             }
@@ -356,14 +355,21 @@ exports.getPublicDocument = async (req, res) => {
             });
         }
 
+        const src = document.formData || {};
         res.status(200).json({
             success: true,
             document: {
-                _id: document._id,
                 serialNo: document.serialNo,
-                formData: document.formData,
                 status: document.status,
-                createdAt: document.createdAt
+                createdAt: document.createdAt,
+                formData: {
+                    PERMIT_NUMBER: src.PERMIT_NUMBER || src.SERIAL_NO || document.serialNo,
+                    VESSEL_NAME: src.VESSEL_NAME,
+                    VESSEL_IMO: src.VESSEL_IMO,
+                    DEPARTURE_PORT: src.DEPARTURE_PORT,
+                    ARRIVAL_DATE: src.ARRIVAL_DATE,
+                    DEPARTURE_DATE: src.DEPARTURE_DATE
+                }
             }
         });
     } catch (error) {

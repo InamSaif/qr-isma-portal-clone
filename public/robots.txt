@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /view
+Allow: /view/
+Disallow: /login
+Disallow: /dashboard
+Disallow: /api/
+Disallow: /public/
+Disallow: /pdfs/
+Disallow: /register

@@ -13,18 +13,23 @@ const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 
 app.set('trust proxy', 1);
 
-// Middleware
+const { protect } = require('./middleware/auth');
+const { securityHeaders, denyPublicHtml, safePdfName } = require('./middleware/hardening');
+
+app.use(securityHeaders);
 app.use(cors({
-    origin: true,
+    origin: false,
     credentials: true
 }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '200kb' }));
+app.use(express.urlencoded({ extended: true, limit: '200kb' }));
 app.use(cookieParser());
 
-// Serve static files
-app.use('/pdfs', express.static(path.join(__dirname, 'storage')));
-app.use('/public', express.static(path.join(__dirname, 'public')));
+// CSS/JS only — do not expose register.html or other HTML via static
+app.use('/public', denyPublicHtml, express.static(path.join(__dirname, 'public'), {
+    index: false,
+    dotfiles: 'deny'
+}));
 
 // Create necessary directories
 async function setupDirectories() {
@@ -58,101 +63,67 @@ const documentRoutes = require('./routes/documents');
 app.use('/api/auth', authRoutes);
 app.use('/api/documents', documentRoutes);
 
-// Legacy API endpoint (for backward compatibility)
 const { generatePortClearancePDF } = require('./utils/pdfGenerator');
 
-app.post('/api/generate-port-clearance', async (req, res) => {
+async function sendStoredPdf(req, res) {
+    try {
+        const filename = safePdfName(req.params.filename);
+        if (!filename) {
+            return res.status(400).json({ success: false, error: 'Invalid file' });
+        }
+        const filePath = path.join(__dirname, 'storage', filename);
+        if (!filePath.startsWith(path.join(__dirname, 'storage'))) {
+            return res.status(400).json({ success: false, error: 'Invalid file' });
+        }
+        await fs.access(filePath);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+        res.sendFile(filePath);
+    } catch (error) {
+        res.status(404).json({ success: false, error: 'PDF not found' });
+    }
+}
+
+app.post('/api/generate-port-clearance', protect, async (req, res) => {
     try {
         const formData = req.body;
-
-        if (!formData.SERIAL_NO) {
+        if (!formData.SERIAL_NO && !formData.PERMIT_NUMBER) {
             return res.status(400).json({
                 success: false,
-                error: 'SERIAL_NO is required'
+                error: 'SERIAL_NO or PERMIT_NUMBER is required'
             });
         }
-
-        console.log('Generating Port Clearance PDF...');
-        console.log('Form Data:', formData);
-
         const result = await generatePortClearancePDF(formData, BASE_URL);
-
         res.json({
             success: true,
             message: 'Port Clearance PDF generated successfully',
             data: {
                 filename: result.filename,
                 pdfUrl: result.pdfUrl,
-                qrCodeUrl: result.qrCodeUrl,
-                downloadUrl: `${BASE_URL}/api/download/${result.filename}`
+                qrCodeUrl: result.qrCodeUrl
             }
         });
     } catch (error) {
         console.error('Error generating PDF:', error);
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        res.status(500).json({ success: false, error: error.message });
     }
 });
 
-// Download endpoint
-app.get('/api/download/:filename', async (req, res) => {
-    try {
-        const filename = req.params.filename;
-        const filePath = path.join(__dirname, 'storage', filename);
-        await fs.access(filePath);
-        res.download(filePath, filename);
-    } catch (error) {
-        res.status(404).json({
-            success: false,
-            error: 'PDF not found'
-        });
-    }
+app.get('/api/download/:filename', protect, sendStoredPdf);
+app.get('/pdfs/:filename', protect, sendStoredPdf);
+
+app.get('/robots.txt', (req, res) => {
+    res.type('text/plain');
+    res.sendFile(path.join(__dirname, 'public', 'robots.txt'));
 });
 
-// View PDF endpoint
-app.get('/pdfs/:filename', async (req, res) => {
-    try {
-        const filename = req.params.filename;
-        const filePath = path.join(__dirname, 'storage', filename);
-        await fs.access(filePath);
-        res.sendFile(filePath);
-    } catch (error) {
-        res.status(404).json({
-            success: false,
-            error: 'PDF not found'
-        });
-    }
+app.get('/.well-known/security.txt', (req, res) => {
+    res.type('text/plain');
+    res.send('Contact: staff via the operator of this clearance portal\nPreferred-Languages: en\n');
 });
 
-// Health check
 app.get('/', (req, res) => {
-    res.json({
-        message: 'QR Engine - Port Clearance PDF System',
-        version: '2.0.0',
-        endpoints: {
-            auth: {
-                // register: 'POST /api/auth/register',
-                login: 'POST /api/auth/login',
-                me: 'GET /api/auth/me',
-                logout: 'GET /api/auth/logout'
-            },
-            documents: {
-                list: 'GET /api/documents',
-                create: 'POST /api/documents',
-                get: 'GET /api/documents/:id',
-                update: 'PUT /api/documents/:id',
-                delete: 'DELETE /api/documents/:id',
-                expire: 'PUT /api/documents/:id/expire',
-                verify: 'GET /api/documents/verify/:id'
-            },
-            legacy: {
-                generatePC: 'POST /api/generate-port-clearance',
-                viewPDF: 'GET /pdfs/:filename'
-            }
-        }
-    });
+    res.sendFile(path.join(__dirname, 'public', 'home.html'));
 });
 
 // Serve frontend pages
@@ -160,10 +131,9 @@ app.get('/login', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
 
-// Register page disabled
-// app.get('/register', (req, res) => {
-//     res.sendFile(path.join(__dirname, 'public', 'register.html'));
-// });
+app.get('/register', (req, res) => {
+    res.status(404).end();
+});
 
 app.get('/dashboard', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'dashboard.html'));

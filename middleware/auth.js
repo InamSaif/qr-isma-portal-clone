@@ -74,9 +74,10 @@ exports.sendTokenResponse = (user, statusCode, res) => {
     const token = exports.generateToken(user._id);
 
     const options = {
-        expires: new Date(Date.now() + (30 * 24 * 60 * 60 * 1000)), // 30 days
+        expires: new Date(Date.now() + (30 * 24 * 60 * 60 * 1000)),
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production'
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax'
     };
 
     res

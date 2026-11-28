@@ -9,7 +9,7 @@ services:
       MONGO_INITDB_ROOT_PASSWORD: admin123
       MONGO_INITDB_DATABASE: qr-isma-portal
     ports:
-      - "27120:27017"
+      - "127.0.0.1:27120:27017"
     volumes:
       - qr-isma-portal-mongodb_data:/data/db
       - qr-isma-portal-mongodb_config:/data/configdb
@@ -29,7 +29,7 @@ services:
     container_name: qr-isma-portal-app
     restart: unless-stopped
     ports:
-      - "3017:3000"
+      - "127.0.0.1:3017:3000"
     environment:
       - NODE_ENV=production
       - PORT=3000
@@ -53,13 +53,15 @@ services:
       retries: 3
       start_period: 40s
 
-  # Mongo Express (Optional - Database Admin UI)
+  # Mongo Express (Optional - Database Admin UI). Do not publish this on the internet.
   mongo-express:
     image: mongo-express:latest
     container_name: qr-isma-portal-mongo-express
     restart: unless-stopped
+    profiles:
+      - tools
     ports:
-      - "8095:8081"
+      - "127.0.0.1:8095:8081"
     environment:
       ME_CONFIG_MONGODB_ADMINUSERNAME: admin
       ME_CONFIG_MONGODB_ADMINPASSWORD: admin123
